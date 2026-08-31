@@ -16,8 +16,7 @@ running on [`lucid-dl`](https://pypi.org/project/lucid-dl/) and Metal. A 381.6M-
 diffusion model predicts each next frame from the last four frames and the last four
 actions; a second diffusion model upsamples 30×56 to 150×280.
 
-This document records what the port required, what was wrong in the way, and what the
-model costs to run and to train on this hardware.
+This document records what the model costs to run and to train on this hardware.
 
 ---
 
@@ -36,103 +35,13 @@ reinforcement learning at all, and therefore no reward head and no actor-critic.
 | output resolution | 150 × 280 (×5 upsampler) |
 | conditioning | 4 frames + 4 actions |
 | denoising steps | 3 world model · 10 upsampler |
-| action space | 51-dimensional multi-hot (§3) |
+| action space | 51-dimensional multi-hot |
 | agent | none |
 
 Weights are the released checkpoint, downloaded at runtime from the `lucid-dl` Hub
 mirror. Nothing is redistributed here.
 
-## 2. Porting: eight silent defects
-
-The checkpoint loaded cleanly from the first attempt — all 573 tensors matched bit for
-bit, and the parameter count was exactly right. The model still produced **black frames**
-from the world model and **pure colour noise** from the upsampler.
-
-That combination is the interesting part. Every defect was *shape-preserving*, so a port
-that reproduces the parameter count exactly can still be uniformly wrong, and nothing in
-a load-time check will say so. Finding them needed ground truth, which the release
-happens to ship: `csgo/spawn/{0..6}/` contains four low-res frames and the matching four
-full-res frames for the same timesteps. Upsampling `low_res[3]` conditioned on
-`full_res[2]` should therefore reconstruct `full_res[3]`, which turns a generative
-question into a measurable one.
-
-| | defect | measured effect |
-|---|---|---|
-| ① | attention residual taken from `x`, not `norm(x)` | denoise-identity at σ=1.0: 6.62 → **29.92 dB** |
-| ② | `conv_in` channel order reversed; `/sigma_data` missing | upsampler vs ground truth: 14.40 → **24.96 dB** |
-| ③ | no 8-bit quantisation between denoising steps | output escaped `[-1, 1]` to `[-1.392, 1.369]` |
-| ④ | `sigma_offset_noise` not folded into σ | +0.16 dB |
-| ⑤ | no U-Net padding (30→32) before downsampling | +0.60 dB |
-| ⑥ | sampler started at `randn · σ_max`, not unit variance | — |
-| ⑦ | `s_cond` not expressible | — |
-| ⑧ | `bicubic` documented in `interpolate` but not implemented | — |
-
-**① was the one that mattered.** `out_proj` is zero-initialised, so at initialisation a
-self-attention block *is* a group norm: the trained weights depend on the residual stream
-being renormalised wherever attention appears. Keeping the raw residual left activations
-at a scale the following blocks were never trained for, and the denoiser degenerated into
-a near-constant field — `F_θ` pinned at −2.03 for every noise level, against an ideal
-moving from +0.05 to +0.20, and almost blind to its image input.
-
-**② was found by reading the weights rather than the code.** Per-input-channel norms of
-`denoiser.conv_in` are `f0 0.436, f1 0.437, f2 0.520, f3 0.676`, then `noisy 2.365` —
-history first, oldest to newest, the noised frame last and weighted most. The checkpoint
-states its own channel order, and it disagreed with the implementation.
-
-All eight were reported upstream and fixed in `lucid-dl` 3.10.2, so this repository
-contains **no reimplementation of the model or its sampler** — it calls
-`diamond_csgo(pretrained=True)`, `imagine_frame`, and `upsample_frame` directly. An
-earlier revision of this repo carried a patched local copy; it is gone.
-
-### Verified after the fixes, no patches
-
-```
-upsample_frame(steps=3)   27.22 dB      (nearest-upscale baseline 21.52 dB)
-                          range exactly [-1.000, +1.000]
-
-denoise identity          σ=0.1   noisy 26.22 → 38.66 dB
-                          σ=1.0   noisy  9.12 → 35.64 dB
-                          σ=3.0   noisy  6.49 → 34.92 dB
-
-40-step rollout           frame std 0.401 → 0.285, stays within ±0.99
-```
-
-## 3. The action space is not 51 discrete actions
-
-`num_actions = 51` reads like a categorical action set. It is the width of a concatenated
-binary vector:
-
-```
-[ 0:11]  keys      w a s d space lctrl lshift 1 2 3 r    multi-hot
-[11:12]  l_click                                         binary
-[12:13]  r_click                                         binary
-[13:36]  mouse_x   one-hot over 23 bins  (±1000 … ±2, 0)
-[36:51]  mouse_y   one-hot over 15 bins  (±200 … ±2, 0)
-```
-
-`mouse_x` and `mouse_y` each contribute exactly one set bit, always, so **no valid action
-is one-hot**. Measured across the 1,428 actions shipped in `spawn/*/{act,next_act}.npy`:
-2 to 5 bits set, never 1. Passing an integer index is therefore not a coarse
-approximation of an action — it is a vector the model never saw in training, and it fails
-quietly, producing plausible-looking frames that respond to nothing.
-
-The released implementation drives both cases through the *same* `(51, 512)` embedding
-table — an index selects one row, a multi-hot vector sums the rows it names:
-
-```python
-act_emb = self.act_emb(act) if act.ndim == 2 \
-    else self.act_emb[1]((act.float() @ self.act_emb[0].weight))
-```
-
-`actions.py` transcribes the encoding from the release and is verified by exact
-round-trip on all 1,428 released actions.
-
-> The release filters "forbidden" key pairs (`a`+`d`, `w`+`s`, …) on live input, but the
-> recorded data violates it — 8 of the 1,428 actions hold `a`+`d` or `w`+`s`, which is
-> counter-strafing, ordinary play. It is a controller convention, not a distribution
-> constraint, so `decode()` does not re-filter and live capture does.
-
-## 4. Inference performance
+## 2. Inference performance
 
 Mac Studio **M4 Max, 32-core GPU, 410 GB/s, 36 GB**. Batch 1, Metal, 15 repetitions after
 3 warmup. Every measurement forced with `lucid.eval`: MLX is lazy, and timing without it
@@ -164,7 +73,7 @@ details: compiling the *model* does nothing, because `lucid.compile` routes
 drops that network out of the module tree and makes `model.parameters()` silently
 under-report. `engine._Compiled` holds the original as a child to keep the tree intact.
 
-## 5. What training this would cost
+## 3. What training this would cost
 
 ### The original run
 
@@ -211,7 +120,7 @@ data loading; `lucid.compile` gives ~2× on the inference graph and was *not* ap
 so a compiled training loop would land materially below 66 days. Treat it as an upper
 bound with the right order of magnitude, not a schedule.
 
-## 6. Implementation notes
+## 4. Implementation notes
 
 **Starting state** is not bootstrapped or invented. The release ships seven spawn points
 (`csgo/spawn/{0..6}/`): four low-res frames, four full-res frames, the four actions that
@@ -253,7 +162,7 @@ src/diamond_lucid/
 
 ## Usage
 
-Python 3.14, macOS, Apple Silicon. Requires `lucid-dl >= 3.10.2` for the fixes in §2.
+Python 3.14, macOS, Apple Silicon. Requires `lucid-dl >= 3.10.2`.
 
 ```bash
 git clone https://github.com/ChanLumerico/diamond-lucid
