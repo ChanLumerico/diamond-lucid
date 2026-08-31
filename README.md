@@ -16,7 +16,7 @@ running on [`lucid-dl`](https://pypi.org/project/lucid-dl/) and Metal. A 381.6M-
 diffusion model predicts each next frame from the last four frames and the last four
 actions; a second diffusion model upsamples 30×56 to 150×280.
 
-This document records what the model costs to run and to train on this hardware.
+This document records what the model costs to run on this hardware.
 
 ---
 
@@ -57,9 +57,6 @@ measures graph construction rather than work.
 | **full, wm 3 + up 3** | 236.0 ms · 4.24 fps | **115.9 ms · 8.63 fps** | 2.04× |
 | **full, wm 1 + up 1** | 78.9 ms · 12.7 fps | **38.7 ms · 25.8 fps** | 2.04× |
 
-The paper reports the model running at 10 Hz on an RTX 3090. Compiled, this machine
-reaches 8.6 fps at comparable settings.
-
 **The upsampler dominates.** It is the smaller network and costs more, because 150×280 is
 25× the pixels of 30×56. So the two loops are kept apart: the low-resolution world model
 is what runs interactively, and full resolution is a toggle. Turning it off is the
@@ -73,9 +70,7 @@ details: compiling the *model* does nothing, because `lucid.compile` routes
 drops that network out of the module tree and makes `model.parameters()` silently
 under-report. `engine._Compiled` holds the original as a child to keep the tree intact.
 
-## 3. What training this would cost
-
-### The original run
+## 3. How the released model was trained
 
 | | |
 |---|---|
@@ -84,41 +79,8 @@ under-report. `engine._Compiled` holds the original as a child to keep the tree 
 | schedule | 600 epochs × 400 optimizer steps, 8 gradient-accumulation micro-batches |
 | batch | 16 (world model) · 4 (upsampler), 5 and 2 autoregressive sub-steps respectively |
 | optimizer | AdamW, lr 1e-4, weight decay 1e-2, grad clip 10.0 |
-| **hardware** | **a single RTX 4090** |
-| **wall clock** | **12 days** |
 
-> "The combined model was trained for 12 days on an RTX 4090." — arXiv:2405.12399 §6
-
-### Projected on this Mac Studio
-
-I did not train this model — the checkpoint is the authors'. But the training graph runs
-here, so the cost is measurable rather than guessed. Timing a real
-forward + backward + AdamW step at the released batch sizes:
-
-| | measured (median) |
-|---|---|
-| world-model micro-batch, 16 @ 30×56 | 377.8 ms |
-| upsampler micro-batch, 4 @ 150×280 | 554.4 ms |
-
-Scaling by the released schedule — 600 × 400 × 8 = 1,920,000 micro-batches per network,
-with 5 autoregressive sub-steps for the world model and 2 for the upsampler:
-
-| | projected |
-|---|---|
-| world model | 1,007 h — **42.0 days** |
-| upsampler | 591 h — **24.6 days** |
-| **combined** | 1,599 h — **≈ 66.6 days** |
-
-**≈ 5.5× the 12 days the RTX 4090 took**, which is about what the raw arithmetic
-throughput gap predicts (4090 ≈ 83 TFLOPS fp32 against ≈ 17 for a 32-core M4 Max, before
-the 4090's tensor cores enter the picture). The two figures agreeing to that degree is
-the useful part: it suggests the port is not leaving large amounts of performance on the
-floor, it is simply on a smaller machine.
-
-Caveats, stated plainly: this is eager-mode, single-process, with synthetic batches and no
-data loading; `lucid.compile` gives ~2× on the inference graph and was *not* applied here,
-so a compiled training loop would land materially below 66 days. Treat it as an upper
-bound with the right order of magnitude, not a schedule.
+The checkpoint is the authors'; nothing here was trained.
 
 ## 4. Implementation notes
 
