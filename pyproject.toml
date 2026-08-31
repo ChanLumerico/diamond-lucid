@@ -19,7 +19,7 @@ dependencies = [
 gui = ["pygame-ce>=2.5.8"]
 
 [project.scripts]
-diamond-play = "diamond_lucid.gui:main"
+diamond-lucid = "diamond_lucid.gui:main"
 diamond-smoke = "diamond_lucid.smoke:main"
 diamond-bench = "diamond_lucid.bench:main"
 

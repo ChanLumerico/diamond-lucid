@@ -1,4 +1,4 @@
-# diamond-lucid
+# 💎 DIAMOND in Lucid
 
 Play the **DIAMOND CS:GO diffusion world model** interactively on Apple Silicon,
 through [`lucid-dl`](https://pypi.org/project/lucid-dl/) and Metal.
@@ -112,10 +112,23 @@ First run downloads **1.46 GB** of weights to `~/.cache/lucid/` and ~3.7 MB of
 spawn data to `assets/`.
 
 ```bash
+diamond-lucid               # play — opens the window, records the session
 diamond-smoke --compile     # headless: load, roll out, check shapes + finiteness
 diamond-bench --compile     # timings
-diamond-play                # the GUI
 ```
+
+`diamond-lucid` records everything it renders and encodes it to
+`out/session_<timestamp>.mp4` when the window closes — no key to arm, nothing to
+remember afterwards. The clip is written at the rate it was actually generated
+(the encoder is handed the measured mean fps), magnified `--scale`× with
+nearest-neighbour so it matches what was on screen. `--no-record` turns it off,
+`--out DIR` moves it, `--video-scale N` sizes it independently of the window.
+
+Frames stream to a raw file as they are produced rather than piling up in memory —
+a session has no fixed length, and at 126 KB per frame that would grow into
+gigabytes. Toggling the upsampler mid-session changes the frame size; the recorder
+expands the 30×56 frames by exactly 5× so the video keeps one constant resolution.
+Without ffmpeg it falls back to a PNG sequence.
 
 ## Controls
 
@@ -129,8 +142,8 @@ diamond-play                # the GUI
 | `[` `]` | world-model denoising steps |
 | `-` `=` | upsampler denoising steps |
 | `F1`–`F7` | spawn point · `N` reset · `F9` reseed · `P` pause |
-| `F10` / `F11` | dump frame / record clip (PNGs + `.npy`) |
-| `ESC` | release mouse, then quit |
+| `F10` | dump the current frame as a PNG |
+| `ESC` | release mouse, then quit (the clip is encoded on exit) |
 
 ## Performance — measured, Mac Studio M4 Max
 
@@ -185,6 +198,7 @@ src/diamond_lucid/
   frames.py    uint8 <-> [-1, 1]
   spawn.py     the 7 released spawn points, fetched on demand
   gui.py       pygame front end
+  recorder.py  streams the session to disk, encodes it on exit
   smoke.py     headless correctness check
   bench.py     timings
 ```
