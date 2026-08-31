@@ -12,3 +12,4 @@ out/
 *.npy
 *.png
 *.mp4
+!docs/*.mp4

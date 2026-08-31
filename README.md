@@ -8,7 +8,8 @@
 
 <p align="center">
   <sub>Live capture, Mac Studio M4 Max. Every pixel is sampled from a diffusion model —
-  there is no game engine, no renderer, and no map data underneath.</sub>
+  there is no game engine, no renderer, and no map data underneath.<br/>
+  Full uncut session (2:55): <a href="docs/session.mp4">docs/session.mp4</a></sub>
 </p>
 
 An interactive port of the **DIAMOND CS:GO diffusion world model** to Apple Silicon,
