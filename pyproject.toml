@@ -8,12 +8,8 @@ license = { text = "MIT" }
 authors = [{ name = "ChanLumerico" }]
 
 dependencies = [
-    "lucid-dl==3.10.0",
+    "lucid-dl>=3.10.2",
     "numpy>=2.0",
-    # lucid-dl 3.10.0 imports safetensors to load hub checkpoints but does
-    # not declare it; without this, diamond_csgo(pretrained=True) raises
-    # ModuleNotFoundError.
-    "safetensors>=0.4",
 ]
 
 [project.optional-dependencies]

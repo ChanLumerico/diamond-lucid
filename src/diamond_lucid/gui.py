@@ -34,10 +34,21 @@ __all__ = ["main"]
 
 # Physical key -> action slot name, matching keymap.py in the release.
 _HELD_KEYS = {
-    "w": "w", "a": "a", "s": "s", "d": "d",
-    "space": "space", "left ctrl": "left ctrl", "left shift": "left shift",
-    "1": "1", "2": "2", "3": "3", "r": "r",
-    "up": "up", "down": "down", "left": "left", "right": "right",
+    "w": "w",
+    "a": "a",
+    "s": "s",
+    "d": "d",
+    "space": "space",
+    "left ctrl": "left ctrl",
+    "left shift": "left shift",
+    "1": "1",
+    "2": "2",
+    "3": "3",
+    "r": "r",
+    "up": "up",
+    "down": "down",
+    "left": "left",
+    "right": "right",
 }
 
 _HELP = [
@@ -63,7 +74,9 @@ def main() -> int:
     parser.add_argument("--device", default="metal")
     parser.add_argument("--spawn", type=int, default=0)
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--scale", type=int, default=3, help="window scale over 150x280")
+    parser.add_argument(
+        "--scale", type=int, default=3, help="window scale over 150x280"
+    )
     parser.add_argument("--wm-steps", type=int, default=3)
     parser.add_argument("--up-steps", type=int, default=3)
     parser.add_argument("--no-compile", action="store_true")
@@ -71,17 +84,20 @@ def main() -> int:
     parser.add_argument("--no-upsample", dest="upsample", action="store_false")
     parser.add_argument("--sensitivity", type=float, default=1.0)
     parser.add_argument("--out", type=Path, default=Path("out"))
-    parser.add_argument("--max-frames", type=int, default=0,
-                        help="exit after N frames; for headless testing")
+    parser.add_argument(
+        "--max-frames",
+        type=int,
+        default=0,
+        help="exit after N frames; for headless testing",
+    )
     args = parser.parse_args()
 
     import pygame
 
     print(f"loading model on {args.device} ...")
-    model = build_model(args.device)
+    model = build_model(args.device, compile=not args.no_compile)
     seed_everything(args.seed)
-    rollout = Rollout(model, spawn.load(args.spawn), device=args.device,
-                      compile=not args.no_compile)
+    rollout = Rollout(model, spawn.load(args.spawn), device=args.device)
     if not args.no_compile:
         print("compiling (warmup) ...")
         print(f"  {rollout.warmup():.2f}s")
@@ -147,7 +163,10 @@ def main() -> int:
                     seed += 1
                     seed_everything(seed)
                 elif key == "f10":
-                    path = args.out / f"frame_{int(time.time())}_{rollout.steps_taken:05d}.png"
+                    path = (
+                        args.out
+                        / f"frame_{int(time.time())}_{rollout.steps_taken:05d}.png"
+                    )
                     pygame.image.save(_surface(frame, pygame), str(path))
                     print(f"wrote {path}")
                 elif key == "f11":
@@ -159,11 +178,15 @@ def main() -> int:
                         target = args.out / f"clip_{stamp}"
                         target.mkdir(parents=True, exist_ok=True)
                         for i, f in enumerate(recording):
-                            pygame.image.save(_surface(f, pygame), str(target / f"{i:05d}.png"))
+                            pygame.image.save(
+                                _surface(f, pygame), str(target / f"{i:05d}.png")
+                            )
                         np.save(args.out / f"clip_{stamp}.npy", np.stack(recording))
                         print(f"wrote {len(recording)} frames to {target} (+ .npy)")
                         recording = None
-                elif key.startswith("f") and key[1:].isdigit() and 1 <= int(key[1:]) <= 7:
+                elif (
+                    key.startswith("f") and key[1:].isdigit() and 1 <= int(key[1:]) <= 7
+                ):
                     spawn_index = int(key[1:]) - 1
                     seed_everything(seed)
                     rollout.reset(spawn.load(spawn_index))
@@ -178,17 +201,22 @@ def main() -> int:
 
         if not paused:
             pressed = pygame.key.get_pressed()
-            held = [slot for name, slot in _HELD_KEYS.items()
-                    if pressed[pygame.key.key_code(name)]]
+            held = [
+                slot
+                for name, slot in _HELD_KEYS.items()
+                if pressed[pygame.key.key_code(name)]
+            ]
             dx, dy = pygame.mouse.get_rel() if grabbed else (0, 0)
             buttons = pygame.mouse.get_pressed()
-            last_action = A.encode(A.CSGOAction(
-                keys=held,
-                mouse_x=dx * args.sensitivity,
-                mouse_y=dy * args.sensitivity,
-                l_click=bool(buttons[0]),
-                r_click=bool(buttons[2]),
-            ))
+            last_action = A.encode(
+                A.CSGOAction(
+                    keys=held,
+                    mouse_x=dx * args.sensitivity,
+                    mouse_y=dy * args.sensitivity,
+                    l_click=bool(buttons[0]),
+                    r_click=bool(buttons[2]),
+                )
+            )
 
             start = time.perf_counter()
             with lucid.no_grad():
@@ -197,7 +225,7 @@ def main() -> int:
                     out = rollout.upsample(steps=up_steps)
                 else:
                     out = low
-                lucid.eval(out)          # MLX is lazy; measure real work
+                lucid.eval(out)  # MLX is lazy; measure real work
             frame = to_display(out)
             fps_times.append(time.perf_counter() - start)
             del fps_times[:-30]
@@ -210,20 +238,32 @@ def main() -> int:
 
         mean = sum(fps_times) / len(fps_times) if fps_times else 0.0
         fps = 1.0 / mean if mean else 0.0
-        status = (f"{fps:5.1f} fps  {mean*1000:6.1f} ms   "
-                  f"wm {wm_steps}  up {up_steps}{'' if upsample else ' (off)'}   "
-                  f"spawn {spawn_index}  seed {seed}  step {rollout.steps_taken}"
-                  f"{'   PAUSED' if paused else ''}"
-                  f"{'   REC ' + str(len(recording)) if recording is not None else ''}")
+        status = (
+            f"{fps:5.1f} fps  {mean*1000:6.1f} ms   "
+            f"wm {wm_steps}  up {up_steps}{'' if upsample else ' (off)'}   "
+            f"spawn {spawn_index}  seed {seed}  step {rollout.steps_taken}"
+            f"{'   PAUSED' if paused else ''}"
+            f"{'   REC ' + str(len(recording)) if recording is not None else ''}"
+        )
         screen.blit(font.render(status, True, (235, 235, 240)), (8, height + 8))
-        screen.blit(font.render(f"action: {A.describe(last_action)}", True, (150, 200, 255)),
-                    (8, height + 28))
-        screen.blit(font.render("TAB upsampler  [ ] wm steps  - = up steps  P pause  "
-                                "F1-F7 spawn  F10 shot  F11 rec  ESC release",
-                                True, (120, 120, 130)), (8, height + 52))
+        screen.blit(
+            font.render(f"action: {A.describe(last_action)}", True, (150, 200, 255)),
+            (8, height + 28),
+        )
+        screen.blit(
+            font.render(
+                "TAB upsampler  [ ] wm steps  - = up steps  P pause  "
+                "F1-F7 spawn  F10 shot  F11 rec  ESC release",
+                True,
+                (120, 120, 130),
+            ),
+            (8, height + 52),
+        )
         if not grabbed:
-            screen.blit(font.render("mouse released — click to grab", True, (255, 190, 90)),
-                        (8, height + 72))
+            screen.blit(
+                font.render("mouse released — click to grab", True, (255, 190, 90)),
+                (8, height + 72),
+            )
         pygame.display.flip()
         clock.tick(120)
 

@@ -45,30 +45,41 @@ def main() -> int:
     print("\naction space")
     check("ACTION_DIM == 51", A.ACTION_DIM == 51)
     neutral = A.neutral()
-    check("neutral() has exactly 2 bits", int(neutral.sum()) == 2,
-          f"indices {np.nonzero(neutral)[0].tolist()}")
+    check(
+        "neutral() has exactly 2 bits",
+        int(neutral.sum()) == 2,
+        f"indices {np.nonzero(neutral)[0].tolist()}",
+    )
     point = spawn.load(args.spawn)
     recorded = point.next_actions
     bits = recorded.sum(-1)
-    check("recorded actions are multi-hot (>=2 bits)", bool(bits.min() >= 2),
-          f"min {int(bits.min())} max {int(bits.max())}")
+    check(
+        "recorded actions are multi-hot (>=2 bits)",
+        bool(bits.min() >= 2),
+        f"min {int(bits.min())} max {int(bits.max())}",
+    )
     round_trip = all(np.array_equal(A.encode(A.decode(r)), r) for r in recorded)
-    check("encode(decode(a)) == a on released data", round_trip,
-          f"{len(recorded)} actions")
+    check(
+        "encode(decode(a)) == a on released data",
+        round_trip,
+        f"{len(recorded)} actions",
+    )
 
     print("\nspawn data")
     check("low_res  (4, 3, 30, 56) uint8", point.low_res.shape == (4, 3, 30, 56))
     check("full_res (4, 3, 150, 280) uint8", point.full_res.shape == (4, 3, 150, 280))
 
     print(f"\nloading model on {args.device} (compile={args.compile}) ...")
-    model = build_model(args.device)
+    model = build_model(args.device, compile=args.compile)
     total = sum(int(np.prod(p.shape)) for p in model.parameters())
     check("381,642,502 parameters", total == 381_642_502, f"{total:,}")
-    check("no agent (with_agent=False)",
-          model.reward_end is None and model.actor_critic is None)
+    check(
+        "no agent (with_agent=False)",
+        model.reward_end is None and model.actor_critic is None,
+    )
 
     seed_everything(args.seed)
-    rollout = Rollout(model, point, device=args.device, compile=args.compile)
+    rollout = Rollout(model, point, device=args.device)
     if args.compile:
         print(f"  warmup {rollout.warmup(upsample=not args.no_upsample):.2f}s")
 
@@ -93,11 +104,18 @@ def main() -> int:
 
     check("low-res shapes and finiteness", not any("low-res" in f for f in failures))
     if not args.no_upsample:
-        check("full-res shapes and finiteness", not any("full-res" in f for f in failures))
-    check("output stays within [-1, 1]", lo_min >= -1.0 and lo_max <= 1.0,
-          f"observed [{lo_min:.4f}, {lo_max:.4f}]")
+        check(
+            "full-res shapes and finiteness", not any("full-res" in f for f in failures)
+        )
+    check(
+        "output stays within [-1, 1]",
+        lo_min >= -1.0 and lo_max <= 1.0,
+        f"observed [{lo_min:.4f}, {lo_max:.4f}]",
+    )
 
-    print(f"\n{'PASS' if not failures else 'FAIL: ' + ', '.join(sorted(set(failures)))}")
+    print(
+        f"\n{'PASS' if not failures else 'FAIL: ' + ', '.join(sorted(set(failures)))}"
+    )
     return 1 if failures else 0
 
 
