@@ -259,6 +259,7 @@ class Rollout:
         )  # (1, 4, 51)
         self.full = self._u8(spawn.full_res[-1])[None]  # (1, 3, 150, 280)
         self.low = self.frames[:, -1]  # (1, 3, 30, 56)
+        self.previous_stale = False
         self.steps_taken = 0
 
     def _u8(self, array: np.ndarray) -> Tensor:
@@ -333,6 +334,18 @@ class Rollout:
         self.steps_taken += 1
         return low
 
+    def invalidate_previous(self) -> None:
+        """Declare the stored full-resolution frame no longer adjacent.
+
+        The upsampler conditions on the previous full-resolution frame to
+        stay temporally stable.  If it has been switched off for a while,
+        that frame is many steps old and conditioning on it would ask for
+        consistency with a moment that no longer exists.  After this call
+        the next :meth:`upsample` treats the frame as its own first, which
+        is what the release does at the start of a rollout.
+        """
+        self.previous_stale = True
+
     # -- the upsampler -------------------------------------------------
     def _denoise_up(self, x: Tensor, sigma: float, conditioning: Tensor) -> Tensor:
         c_in, c_out, c_skip, c_noise = _preconditioners(sigma)
@@ -378,6 +391,12 @@ class Rollout:
 
         size = (int(low.shape[2]) * self.factor, int(low.shape[3]) * self.factor)
         scaled = F.interpolate(low, size=size, mode=interp)
+        if self.previous_stale:
+            # No adjacent predecessor: the frame's own upscaling stands in,
+            # which is what the conditioning expects rather than a frame
+            # from an unrelated moment.
+            self.full = scaled
+            self.previous_stale = False
         # [previous full-resolution frame, this frame scaled up]; the
         # noised frame is appended by _denoise_up.
         conditioning = lucid.cat([self.full, scaled], dim=1)

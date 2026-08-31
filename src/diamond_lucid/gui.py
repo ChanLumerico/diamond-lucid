@@ -126,6 +126,10 @@ def main() -> int:
                         running = False
                 elif key == "tab":
                     upsample = not upsample
+                    if upsample:
+                        # Its stored predecessor is however many frames old
+                        # the toggle was off; don't condition on that.
+                        rollout.invalidate_previous()
                 elif key == "p":
                     paused = not paused
                 elif key == "[":
@@ -192,9 +196,6 @@ def main() -> int:
                 if upsample:
                     out = rollout.upsample(steps=up_steps)
                 else:
-                    # Keep the upsampler's history coherent for when it
-                    # comes back on: its `previous` is still the last
-                    # full-resolution frame it actually produced.
                     out = low
                 lucid.eval(out)          # MLX is lazy; measure real work
             frame = to_display(out)
