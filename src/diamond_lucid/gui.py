@@ -86,7 +86,13 @@ def main() -> int:
     parser.add_argument("--upsample", action="store_true", default=True)
     parser.add_argument("--no-upsample", dest="upsample", action="store_false")
     parser.add_argument("--sensitivity", type=float, default=1.0)
-    parser.add_argument("--out", type=Path, default=Path("out"))
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="where clips and screenshots go (default: ./out, "
+        "or ~/diamond-lucid/out when run from outside a writable cwd)",
+    )
     parser.add_argument(
         "--record",
         action="store_true",
@@ -107,6 +113,11 @@ def main() -> int:
         help="exit after N frames; for headless testing",
     )
     args = parser.parse_args()
+
+    # Resolved up front and always absolute: the command is on PATH, so it
+    # gets run from arbitrary directories, and a relative "out" would
+    # scatter clips wherever the shell happened to be.
+    args.out = (args.out or Path.cwd() / "out").expanduser().resolve()
 
     import pygame
 
@@ -285,7 +296,7 @@ def main() -> int:
             else:
                 print(
                     f"recorded {recorder.frames} frames "
-                    f"at {recorder.fps:.2f} fps -> {clip}"
+                    f"at {recorder.fps:.2f} fps -> {clip.resolve()}"
                 )
     return 0
 

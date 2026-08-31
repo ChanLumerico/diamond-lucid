@@ -112,10 +112,23 @@ First run downloads **1.46 GB** of weights to `~/.cache/lucid/` and ~3.7 MB of
 spawn data to `assets/`.
 
 ```bash
+source .venv/bin/activate
 diamond-lucid               # play — opens the window, records the session
 diamond-smoke --compile     # headless: load, roll out, check shapes + finiteness
 diamond-bench --compile     # timings
 ```
+
+The entry points live in the venv, so a shell without it activated will say
+`command not found`. To call `diamond-lucid` from anywhere, link it onto your
+PATH — the console script hard-codes the venv interpreter in its shebang, so the
+symlink picks up every dependency on its own:
+
+```bash
+ln -sf "$PWD/.venv/bin/diamond-lucid" /opt/homebrew/bin/diamond-lucid
+```
+
+Clips and screenshots go to `./out` relative to wherever you launch it (override
+with `--out`); the path printed on exit is absolute.
 
 `diamond-lucid` records everything it renders and encodes it to
 `out/session_<timestamp>.mp4` when the window closes — no key to arm, nothing to
