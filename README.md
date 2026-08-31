@@ -1,4 +1,4 @@
-# diamond-lucid
+# 💎 DIAMOND in Lucid
 
 <p align="center">
   <img src="docs/clip1.gif" width="32%" />
@@ -29,7 +29,7 @@ parameterisation chosen so that three denoising steps suffice. The CS:GO variant
 paper's Section 6 experiment: a world model trained on static gameplay with no
 reinforcement learning at all, and therefore no reward head and no actor-critic.
 
-| | |
+| Details | Values |
 |---|---|
 | parameters | 381,642,502 (51M of it the upsampler) |
 | world-model resolution | 30 × 56 |
